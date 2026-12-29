@@ -52,7 +52,7 @@ class SimulationSettings(Settings):
     source: tuple[float, float, float] = (1.5, 1.5, 1.5)
     listener: tuple[float, float, float] = (4.5, 3.5, 1.5)
     sample_rate: int = Field(48000, ge=SAMPLE_RATE.minimum, le=SAMPLE_RATE.maximum)
-    max_order: int = Field(12, ge=MAX_ORDER.minimum, le=MAX_ORDER.maximum)
+    max_order: int = Field(30, ge=MAX_ORDER.minimum, le=MAX_ORDER.maximum)
     material: MaterialSettings = Field(default_factory=MaterialSettings)
     walls: dict[Literal["west", "east", "south", "north", "floor", "ceiling"], MaterialSettings] | None = None
     temperature: float | None = Field(None, ge=-20, le=50)

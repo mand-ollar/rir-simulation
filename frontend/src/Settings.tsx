@@ -196,6 +196,10 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
         {typeof settings.material.absorption === 'number' &&
           <NumberField label="Wall absorption" value={settings.material.absorption} min={0} max={1}
             defaultValue={0.2} onChange={absorption => set('material', { ...settings.material, absorption })} />}
+        <Toggle label="Hybrid ray tracing" checked={settings.ray_tracing} defaultOn={defaults.ray_tracing}
+          onChange={value => onChange({
+            ...settings, ray_tracing: value, max_order: !value && settings.max_order === -1 ? 0 : settings.max_order,
+          })} help="Adds a diffuse tail to the image-source reflections" />
       </fieldset>
     </div>
     <details className="advanced">
@@ -255,10 +259,6 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
           {settings.highpass && <NumberField label="High-pass cutoff" value={settings.highpass_cutoff}
             min={1} max={1000} unit="Hz" defaultValue={defaults.highpass_cutoff}
             onChange={value => set('highpass_cutoff', value)} />}
-          <Toggle label="Ray tracing" checked={settings.ray_tracing}
-            onChange={value => onChange({
-              ...settings, ray_tracing: value, max_order: !value && settings.max_order === -1 ? 0 : settings.max_order,
-            })} help="Adds a diffuse late tail. Try reflection order 3." />
           {settings.ray_tracing && <div className="fields two">
             {rayFields.map(({ key, integer, ...config }) =>
               <NumberField key={key} {...config} unit={config.unit} step={integer ? 1 : 'any'}
@@ -266,7 +266,7 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
                 onChange={value => set('ray', { ...settings.ray, [key]: key === 'n_rays' ? automatic(value) : value })} />)}
           </div>}
           <NumberField label="Random seed" value={settings.seed} min={0} max={4294967295} step={1}
-            optional defaultValue={null} help="Repeat randomized simulations"
+            optional defaultValue={defaults.seed} help="Repeat randomized simulations"
             onChange={value => set('seed', automatic(value))} />
         </fieldset>
         <DirectionFields title="Source directivity" value={settings.source_directivity}

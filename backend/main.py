@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from scipy.io import wavfile
 
 from .engine import ABSORPTION_PRESETS, SCATTERING_PRESETS, Rir, compute_rir, spectrogram
-from .settings import BANDS, WALLS, SimulationSettings, StftSettings
+from .settings import BANDS, WALLS, RaySettings, SimulationSettings, StftSettings
 
 app = FastAPI(title="RIR Workbench")
 simulation_lock = Lock()
@@ -30,7 +30,9 @@ def get_rir(result_id: UUID) -> Rir:
 @app.get("/api/settings")
 def settings():
     return {
-        "simulation": SimulationSettings(),
+        "simulation": SimulationSettings(
+            max_order=3, ray_tracing=True, ray=RaySettings(n_rays=24_000), seed=42,
+        ),
         "stft": StftSettings(),
         "bands": BANDS,
         "walls": WALLS,
