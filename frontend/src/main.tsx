@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { api } from './api'
 import { AudioPlayer } from './AudioPlayer'
 import type { AudioOutput } from './AudioPlayer'
-import { RoomPlot, SpectrumPlot, WaveformPlot } from './plots'
+import { defaultColorScale, RoomPlot, SpectrumPlot } from './plots'
 import type { ColorScale, FrequencyScale } from './plots'
-import { NumberField, SimulationForm } from './Settings'
+import { NumberField, SettingsActions, SimulationForm } from './Settings'
 import type { Result, Setup, Simulation, Spectrum, Stft } from './types'
 import './styles.css'
 
@@ -15,8 +15,9 @@ function message(error: unknown) {
 
 function Spectrogram({ result, defaults }: { result: Result | null; defaults: Stft }) {
   const [settings, setSettings] = useState(defaults)
+  const [showLimits, setShowLimits] = useState(false)
   const [scale, setScale] = useState<FrequencyScale>('linear')
-  const [palette, setPalette] = useState<ColorScale>('magma')
+  const [palette, setPalette] = useState<ColorScale>(defaultColorScale)
   const [range, setRange] = useState(80)
   const [analysis, setAnalysis] = useState<{ id: string; spectrum: Spectrum } | null>(null)
   const [status, setStatus] = useState<{ id: string; error?: string } | null>(null)
@@ -64,13 +65,12 @@ function Spectrogram({ result, defaults }: { result: Result | null; defaults: St
         {!valid && <p className="error" role="alert">Use hop ≤ window ≤ FFT size and keep each value in range.</p>}
         {currentStatus?.error && <p className="error" role="alert">{currentStatus.error}</p>}
       </div>
-      <div className="stft-settings">
+      <div className={`stft-settings${showLimits ? ' show-limits' : ''}`}>
         <div className="stft-heading"><h3>STFT settings</h3>
-          <button type="button" className="text-button" onClick={() => {
-            setSettings(defaults); setPalette('magma'); setRange(80); setScale('linear')
-          }}>Reset</button>
+          <SettingsActions showLimits={showLimits} onToggleLimits={() => setShowLimits(value => !value)}
+            onReset={() => { setSettings(defaults); setPalette(defaultColorScale); setRange(80); setScale('linear') }} />
         </div>
-        <NumberField label="FFT size" value={fft} min={32} max={16384} step={1} unit="samples" defaultValue={defaults.fft_size}
+        <NumberField label="FFT size" value={fft} min={32} max={16384} step={1} unit="smpl" defaultValue={defaults.fft_size}
           onChange={fft_size => setSettings({ ...settings, fft_size })} />
         <NumberField label="Window length" value={length} min={8} max={16384} step={1} unit="samples"
           defaultValue={defaults.window_length} onChange={window_length => setSettings({ ...settings, window_length })} />
@@ -81,18 +81,18 @@ function Spectrogram({ result, defaults }: { result: Result | null; defaults: St
             <option value="hann">Hann</option><option value="hamming">Hamming</option>
             <option value="blackman">Blackman</option><option value="blackmanharris">Blackman–Harris</option>
             <option value="flattop">Flat top</option><option value="bartlett">Bartlett</option><option value="boxcar">Rectangular</option>
-          </select><small>Default Hann</small>
+          </select><small className="setting-detail">Default Hann</small>
         </label>
         <label className="field"><span>Frequency scale</span>
           <select value={scale} onChange={event => setScale(event.target.value as FrequencyScale)}>
             <option value="linear">Linear</option><option value="log">Logarithmic</option>
-          </select><small>Default linear · Log omits DC</small>
+          </select><small className="setting-detail">Default linear · Log omits DC</small>
         </label>
         <NumberField label="Dynamic range" value={range} min={10} max={140} unit="dB" defaultValue={80} onChange={setRange} />
         <label className="field"><span>Color palette</span>
           <select value={palette} onChange={event => setPalette(event.target.value as ColorScale)}>
-            <option value="magma">Magma</option><option value="viridis">Viridis</option><option value="cividis">Cividis</option>
-          </select><small>Default Magma · Magnitude in dB</small>
+            <option value="slate">Slate</option><option value="magma">Magma</option><option value="viridis">Viridis</option><option value="cividis">Cividis</option>
+          </select><small className="setting-detail">Default Viridis · Magnitude in dB</small>
         </label>
       </div>
     </div>
@@ -105,21 +105,18 @@ function ResponsePanel({ result, stale }: { result: Result | null; stale: boolea
   return <section className="panel">
     <div className="panel-heading">
       <h2>Impulse response</h2>
-      {result && <a className="download" href={base} download>↓ Download WAV</a>}
+      {result && <a className="download" href={base} download title="Download the 32-bit float simulation WAV">Download WAV ↓</a>}
     </div>
     {result ? <>
-      <div className="metrics">
-        <div><span>Duration</span><strong>{(result.duration * 1000).toFixed(1)} <small>ms</small></strong></div>
-        <div><span>Sample rate</span><strong>{(result.sample_rate / 1000).toLocaleString()} <small>kHz</small></strong></div>
-        <div><span>Samples</span><strong>{result.samples.toLocaleString()}</strong></div>
-        <div title={`Geometric travel time at ${result.sound_speed.toFixed(1)} m/s. Pyroomacoustics adds ${(result.filter_delay * 1000).toFixed(3)} ms of fractional-delay filter latency.`}>
-          <span>Direct path</span><strong>{(result.direct_time * 1000).toFixed(2)} <small>ms</small></strong>
-        </div>
-      </div>
-      {stale && <p className="plot-note">Showing the previous result. Run the simulation to apply your edits.</p>}
-      <WaveformPlot result={result} />
-      <AudioPlayer key={result.id} source={base + '?playback=true'} duration={result.duration}
+      {stale && <p className="plot-note stale-result">Settings changed. Run simulation to update this response.</p>}
+      <AudioPlayer key={result.id} source={base + '?playback=true'} result={result}
         output={output} onOutputChange={setOutput} />
+      <div className="response-details">
+        <span>{(result.sample_rate / 1000).toLocaleString()} kHz <i>·</i> {result.samples.toLocaleString()} samples</span>
+        <span title={`Travel time at ${result.sound_speed.toFixed(1)} m/s. Fractional-delay filter latency: ${(result.filter_delay * 1000).toFixed(3)} ms.`}>
+          Direct path <strong>{(result.direct_time * 1000).toFixed(2)} ms</strong>
+        </span>
+      </div>
     </> : <div className="placeholder">Run a simulation to generate a mono impulse response.</div>}
   </section>
 }
@@ -193,7 +190,7 @@ function App() {
     <header className="app-header">
       <div className="brand">
         <span className="brand-icon" aria-hidden="true"><i /><i /><i /><i /><i /></span>
-        <div><h1>RIR Workbench</h1><p>Room impulse response simulator</p></div>
+        <h1>RIR Workbench</h1>
       </div>
       <span className="engine-label">Pyroomacoustics</span>
     </header>

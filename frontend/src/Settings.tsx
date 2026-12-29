@@ -12,10 +12,11 @@ type NumberProps = {
   unit?: string
   help?: string
   optional?: boolean
+  stacked?: boolean
 }
 
 export function NumberField({
-  label, value, min, max, onChange, defaultValue, step = 'any', unit, help, optional,
+  label, value, min, max, onChange, defaultValue, step = 'any', unit, help, optional, stacked,
 }: NumberProps) {
   const id = useId()
   const defaultText = defaultValue === null ? 'Auto' : defaultValue
@@ -25,34 +26,51 @@ export function NumberField({
   const details = [`${range} ${unit ?? ''}`.trim(), defaultText === undefined ? '' : `Default ${defaultText}`, help]
     .filter(Boolean).join(' · ')
   return (
-    <label className="field" title={details}>
-      <span>{label}</span>
-      <input type="number" value={value === null || Number.isNaN(value) ? '' : value}
-        min={min} max={max} step={step} placeholder={optional ? 'Auto' : undefined}
-        required={!optional} aria-describedby={id} onChange={event => onChange(event.target.valueAsNumber)} />
-      <small id={id}>{details}</small>
-    </label>
+    <div className={stacked ? 'number-field number-stacked' : 'number-field'} title={details}>
+      <label htmlFor={id}>{label}</label>
+      <span className="number-value">
+        <input id={id} type="number" value={value === null || Number.isNaN(value) ? '' : value}
+          min={min} max={max} step={step} placeholder={optional ? 'Auto' : undefined}
+          required={!optional} aria-describedby={id + '-detail'} onChange={event => onChange(event.target.valueAsNumber)} />
+        {unit && <span className="number-unit" aria-hidden="true">{unit}</span>}
+      </span>
+      <small className="setting-detail" id={id + '-detail'}>{details}</small>
+    </div>
   )
+}
+
+export function SettingsActions({ showLimits, onToggleLimits, onReset }: {
+  showLimits: boolean; onToggleLimits: () => void; onReset: () => void
+}) {
+  return <div className="settings-actions">
+    <button type="button" className="quiet-button" aria-pressed={showLimits}
+      title="Show parameter ranges and defaults" onClick={onToggleLimits}>Limits</button>
+    <button type="button" className="quiet-button" title="Restore default values" onClick={onReset}>Reset</button>
+  </div>
 }
 
 function Toggle({ label, checked, onChange, help, defaultOn = false }: {
   label: string; checked: boolean; onChange: (checked: boolean) => void; help: string; defaultOn?: boolean
 }) {
-  return <label className="toggle">
-    <input type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} />
-    <span>{label}<small>{help} · Default {defaultOn ? 'on' : 'off'}</small></span>
-  </label>
+  const id = useId()
+  const details = `${help} · Default ${defaultOn ? 'on' : 'off'}`
+  return <div className="toggle" title={details}>
+    <label htmlFor={id}>{label}</label>
+    <input id={id} type="checkbox" checked={checked} aria-describedby={id + '-detail'}
+      onChange={event => onChange(event.target.checked)} />
+    <small className="setting-detail" id={id + '-detail'}>{details}</small>
+  </div>
 }
 
 function VectorFields({ title, value, limits, fallback, onChange }: {
   title: string; value: Vector; limits?: Vector; fallback: Vector; onChange: (value: Vector) => void
 }) {
   const labels = limits ? ['X', 'Y', 'Z'] : ['Width', 'Depth', 'Height']
-  return <fieldset>
+  return <fieldset className="vector-field">
     <legend>{title}</legend>
     <div className="fields three">
       {labels.map((label, axis) =>
-        <NumberField key={label} label={label} value={value[axis]} defaultValue={fallback[axis]}
+        <NumberField key={label} label={label} value={value[axis]} defaultValue={fallback[axis]} stacked
           unit="m" min={limits ? 0 : 0.5} max={limits ? limits[axis] || 50 : 50}
           onChange={next => {
             const coordinates: Vector = [...value]
@@ -68,7 +86,7 @@ export function OctaveFields({ bands, value, onChange }: {
 }) {
   return <div className="fields three">
     {bands.map((band, index) =>
-      <NumberField key={band} label={`${band} Hz`} value={value[index]} min={0} max={1}
+      <NumberField key={band} label={`${band} Hz`} value={value[index]} min={0} max={1} stacked
         onChange={next => onChange(value.map((coefficient, i) => i === index ? next : coefficient))} />)}
   </div>
 }
@@ -95,7 +113,7 @@ function MaterialField({ property, presets, bands, value, onChange }: {
         <option value="octaves">Octave coefficients</option>
         <option value="preset">Material preset</option>
       </select>
-      <small>Default broadband{property === 'scattering' ? ' · Ray tracing only' : ''}</small>
+      <small className="setting-detail">Default broadband{property === 'scattering' ? ' · Ray tracing only' : ''}</small>
     </label>
     {typeof value === 'number' &&
       <NumberField label={name} value={value} min={0} max={1} defaultValue={initial} onChange={onChange} />}
@@ -123,7 +141,7 @@ function DirectionFields({ title, value, onChange }: {
         <option value="cardioid">Cardioid</option>
         <option value="hypercardioid">Hypercardioid</option>
         <option value="figure8">Figure eight</option>
-      </select><small>Default omnidirectional</small>
+      </select><small className="setting-detail">Default omnidirectional</small>
     </label>
     <div className="fields two">
       {value.pattern !== 'omni' && <>
@@ -158,6 +176,7 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
   onRun: () => void; running: boolean; error: string
 }) {
   const [wall, setWall] = useState<Wall>('west')
+  const [showLimits, setShowLimits] = useState(false)
   const defaults = setup.simulation
   function set<K extends keyof Simulation>(key: K, value: Simulation[K]) {
     onChange({ ...settings, [key]: value })
@@ -167,7 +186,7 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
       property={property} presets={setup.presets[property]} bands={setup.bands}
       value={value[property]} onChange={next => change({ ...value, [property]: next })} />)
   }
-  return <form className="panel settings" onInvalid={event => {
+  return <form className={`panel settings${showLimits ? ' show-limits' : ''}`} onInvalid={event => {
     const target = event.target
     if (target instanceof HTMLElement) {
       const details = target.closest('details')
@@ -175,7 +194,8 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
     }
   }} onSubmit={event => { event.preventDefault(); onRun() }}>
     <div className="panel-heading"><h2>Simulation setup</h2>
-      <button type="button" className="text-button" onClick={() => onChange(defaults)}>Reset</button>
+      <SettingsActions showLimits={showLimits} onToggleLimits={() => setShowLimits(value => !value)}
+        onReset={() => onChange(defaults)} />
     </div>
     <div className="settings-body">
       <VectorFields title="Room dimensions" value={settings.dimensions} fallback={defaults.dimensions}
@@ -184,7 +204,7 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
         fallback={defaults.source} onChange={value => set('source', value)} />
       <VectorFields title="Listener position" value={settings.listener} limits={settings.dimensions}
         fallback={defaults.listener} onChange={value => set('listener', value)} />
-      <p className="hint">Positions must be inside the room and at least 0.01 m apart.</p>
+      <p className="hint setting-detail">Positions must be inside the room and at least 0.01 m apart.</p>
       <fieldset><legend>Acoustics</legend>
         <div className="fields two">
           <NumberField label="Sample rate" value={settings.sample_rate} min={8000} max={96000}
@@ -215,13 +235,13 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
             </select>
           </label>
           <label className="toggle">
+            <span>Use custom material for {wall}</span>
             <input type="checkbox" checked={Boolean(settings.walls?.[wall])} onChange={event => {
               const walls = { ...settings.walls }
               if (event.target.checked) walls[wall] = settings.material
               else delete walls[wall]
               set('walls', walls)
             }} />
-            <span>Use custom material for {wall}</span>
           </label>
           {settings.walls?.[wall] && materialInputs(settings.walls[wall], value =>
             set('walls', { ...settings.walls, [wall]: value }))}
@@ -278,7 +298,7 @@ export function SimulationForm({ settings, setup, onChange, onRun, running, erro
     <div className="run-area">
       {error && <p className="error" role="alert">{error}</p>}
       <button type="submit" disabled={running} className="run-button">
-        <span aria-hidden="true">{running ? '◌' : '▶'}</span> {running ? 'Simulating…' : 'Run simulation'}
+        {running ? 'Simulating…' : 'Run simulation'}
       </button>
     </div>
   </form>
