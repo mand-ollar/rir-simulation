@@ -1,0 +1,163 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Data, Layout, PlotlyHTMLElement } from 'plotly.js'
+import type { Result, Simulation, Spectrum } from './types'
+
+type PlotlyModule = typeof import('plotly.js')
+let plotlyModule: Promise<PlotlyModule> | undefined
+function loadPlotly() {
+  return plotlyModule ??= import('plotly.js-dist-min').then(module => module.default as PlotlyModule)
+}
+
+const colors = {
+  background: 'rgba(0,0,0,0)',
+  grid: '#26363a',
+  axis: '#96a9ad',
+  source: '#f4ac72',
+  listener: '#70d8c4',
+}
+
+function Plot({ data, layout, name, className = '' }: {
+  data: Data[]; layout: Partial<Layout>; name: string; className?: string
+}) {
+  const host = useRef<HTMLDivElement>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    const node = host.current
+    let current = true
+    let observer: ResizeObserver | undefined
+    let plotly: PlotlyModule | undefined
+    void loadPlotly().then(async library => {
+      if (!current || !node) return
+      plotly = library
+      const chart = await library.react(node, data, layout, {
+        displaylogo: false,
+        responsive: true,
+        scrollZoom: true,
+      })
+      if (!current) return
+      setError(false)
+      observer = new ResizeObserver(() => {
+        if (current && node.clientWidth && node.clientHeight) {
+          void Promise.resolve(library.Plots.resize(chart as PlotlyHTMLElement)).catch(() => {})
+        }
+      })
+      observer.observe(node)
+    }).catch(() => { if (current) setError(true) })
+    return () => {
+      current = false
+      observer?.disconnect()
+      // react() retains camera/zoom across data updates. Purge on removal only.
+      queueMicrotask(() => { if (node && !node.isConnected) plotly?.purge(node) })
+    }
+  }, [data, layout])
+
+  return <div className={`plot ${className}`}>
+    <div ref={host} aria-label={name} role="img" className="plot-host" />
+    {error && <p className="plot-error" role="alert">Could not render {name.toLowerCase()}.</p>}
+  </div>
+}
+
+const layoutBase: Partial<Layout> = {
+  autosize: true,
+  paper_bgcolor: colors.background,
+  plot_bgcolor: colors.background,
+  font: { family: 'system-ui, sans-serif', color: colors.axis, size: 11 },
+  hoverlabel: { bgcolor: '#192529', bordercolor: '#53696e', font: { color: '#f0f5f2' } },
+  showlegend: false,
+}
+const axisStyle = { gridcolor: colors.grid, zerolinecolor: colors.grid, linecolor: colors.grid, automargin: true }
+const ms = (seconds: number) => seconds * 1000
+
+export function RoomPlot({ settings }: { settings: Simulation }) {
+  const data = useMemo<Data[]>(() => {
+    const [width, depth, height] = settings.dimensions
+    const x = [0, width, width, 0, 0, width, width, 0]
+    const y = [0, 0, depth, depth, 0, 0, depth, depth]
+    const z = [0, 0, 0, 0, height, height, height, height]
+    const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
+    const line = (values: number[]) => edges.flatMap(([a, b]) => [values[a], values[b], NaN])
+    return [
+      {
+        type: 'mesh3d', x, y, z, i: new Uint32Array([0, 0, 0, 0, 0, 0]), j: new Uint32Array([1, 2, 1, 5, 3, 7]),
+        k: new Uint32Array([2, 3, 5, 4, 7, 4]), color: '#467b7d', opacity: 0.16, hoverinfo: 'skip',
+      },
+      {
+        type: 'scatter3d', mode: 'lines', x: line(x), y: line(y), z: line(z),
+        line: { color: '#537477', width: 3 }, hoverinfo: 'skip',
+      },
+      {
+        type: 'scatter3d', mode: 'lines', x: [settings.source[0], settings.listener[0]],
+        y: [settings.source[1], settings.listener[1]], z: [settings.source[2], settings.listener[2]],
+        line: { color: '#e2c29a', width: 2, dash: 'dash' }, hoverinfo: 'skip',
+      },
+      ...([['Source', settings.source, colors.source], ['Listener', settings.listener, colors.listener]] as const)
+        .map(([name, point, color]): Data => ({
+          type: 'scatter3d', mode: 'markers', name, x: [point[0]], y: [point[1]], z: [point[2]],
+          marker: { size: 7, color, line: { color: '#e0f0ed', width: 0.8 } },
+          hovertemplate: name + '<br>X %{x:.2f} m<br>Y %{y:.2f} m<br>Z %{z:.2f} m<extra></extra>',
+        })),
+    ]
+  }, [settings.dimensions, settings.source, settings.listener])
+  const layout = useMemo<Partial<Layout>>(() => ({
+    ...layoutBase,
+    margin: { l: 0, r: 0, b: 3, t: 0 },
+    uirevision: 'room',
+    scene: {
+      aspectmode: 'data',
+      camera: { eye: { x: 1.55, y: 1.65, z: 1.1 } },
+      xaxis: { ...axisStyle, title: { text: 'X (m)' }, showbackground: false, nticks: 6 },
+      yaxis: { ...axisStyle, title: { text: 'Y (m)' }, showbackground: false, nticks: 6 },
+      zaxis: { ...axisStyle, title: { text: 'Z (m)' }, showbackground: false, nticks: 5 },
+    },
+  }), [])
+  return <Plot data={data} layout={layout} name="Interactive room geometry" className="room-plot" />
+}
+
+export function WaveformPlot({ result }: { result: Result }) {
+  const data = useMemo<Data[]>(() => [{
+    x: result.waveform.time.map(ms), y: result.waveform.amplitude,
+    type: 'scatter', mode: 'lines', line: { color: colors.listener, width: 1.15 },
+    hovertemplate: '%{x:.3f} ms<br>%{y:.5g}<extra></extra>',
+  }], [result])
+  const layout = useMemo<Partial<Layout>>(() => ({
+    ...layoutBase,
+    uirevision: result.id,
+    margin: { l: 54, r: 20, b: 38, t: 26 },
+    xaxis: { ...axisStyle, title: { text: 'Time (ms)', standoff: 9 } },
+    yaxis: { ...axisStyle, title: { text: 'Amplitude', standoff: 7 } },
+  }), [result.id])
+  return <Plot data={data} layout={layout} name="Impulse response waveform" className="waveform-plot" />
+}
+
+export type FrequencyScale = 'linear' | 'log'
+export type ColorScale = 'magma' | 'viridis' | 'cividis'
+
+export function SpectrumPlot({ spectrum, scale, palette, range, resultId }: {
+  spectrum: Spectrum; scale: FrequencyScale; palette: ColorScale; range: number; resultId: string
+}) {
+  const data = useMemo<Data[]>(() => {
+    const start = scale === 'log' ? 1 : 0
+    const z = spectrum.db.slice(start)
+    let peak = -240
+    for (const row of z) for (const value of row) peak = Math.max(peak, value)
+    // Leave a nonzero color scale for an entirely silent response.
+    const top = peak > -240 ? peak : 0
+    return [{
+      type: 'heatmap', x: spectrum.time.map(ms), y: spectrum.frequency.slice(start), z,
+      colorscale: palette === 'magma' ? [
+        [0, '#070612'], [0.2, '#30114c'], [0.4, '#751a62'], [0.6, '#c74464'], [0.8, '#f58a66'], [1, '#f9e6a3'],
+      ] : palette === 'viridis' ? 'Viridis' : 'Cividis',
+      zmin: top - range, zmax: top,
+      colorbar: { title: { text: 'dB', side: 'right' }, thickness: 10, outlinewidth: 0, len: 0.85 },
+      hovertemplate: '%{x:.2f} ms<br>%{y:.1f} Hz<br>%{z:.1f} dB<extra></extra>',
+    }]
+  }, [spectrum, scale, palette, range])
+  const layout = useMemo<Partial<Layout>>(() => ({
+    ...layoutBase,
+    uirevision: resultId + scale,
+    margin: { l: 62, r: 15, b: 43, t: 26 },
+    xaxis: { ...axisStyle, title: { text: 'Time (ms)', standoff: 9 } },
+    yaxis: { ...axisStyle, type: scale, title: { text: 'Frequency (Hz)', standoff: 8 } },
+  }), [resultId, scale])
+  return <Plot data={data} layout={layout} name="STFT spectrogram" className="spectrum-plot" />
+}
