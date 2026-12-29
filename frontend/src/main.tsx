@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api } from './api'
+import { AudioPlayer } from './AudioPlayer'
+import type { AudioOutput } from './AudioPlayer'
 import { RoomPlot, SpectrumPlot, WaveformPlot } from './plots'
 import type { ColorScale, FrequencyScale } from './plots'
 import { NumberField, SimulationForm } from './Settings'
@@ -98,7 +100,7 @@ function Spectrogram({ result, defaults }: { result: Result | null; defaults: St
 }
 
 function ResponsePanel({ result, stale }: { result: Result | null; stale: boolean }) {
-  const [audioError, setAudioError] = useState(false)
+  const [output, setOutput] = useState<AudioOutput>({ volume: 1, muted: false })
   const base = result ? `/api/simulations/${result.id}/audio` : ''
   return <section className="panel">
     <div className="panel-heading">
@@ -116,12 +118,8 @@ function ResponsePanel({ result, stale }: { result: Result | null; stale: boolea
       </div>
       {stale && <p className="plot-note">Showing the previous result. Run the simulation to apply your edits.</p>}
       <WaveformPlot result={result} />
-      <div className="audio-row">
-        <audio controls preload="metadata" src={base + '?playback=true'} aria-label="Play room impulse response"
-          onError={() => setAudioError(true)} />
-        <span>Peak-normalized preview<br />Download · 32-bit float</span>
-      </div>
-      {audioError && <p className="plot-note error" role="alert">Playback is unavailable. Run the simulation again.</p>}
+      <AudioPlayer key={result.id} source={base + '?playback=true'} duration={result.duration}
+        output={output} onOutputChange={setOutput} />
     </> : <div className="placeholder">Run a simulation to generate a mono impulse response.</div>}
   </section>
 }
@@ -159,19 +157,21 @@ function Workbench({ setup }: { setup: Setup }) {
     <SimulationForm settings={settings} setup={setup} onChange={setSettings}
       onRun={() => { void run(settings) }} running={running} error={error} />
     <div className="results">
-      <section className="panel room-panel">
-        <div className="panel-heading">
-          <h2>Room geometry</h2>
-          <span className="subtle">3D shoebox</span>
-        </div>
-        <div className="room-key"><span><i className="source-dot" />Source</span>
-          <span><i className="listener-dot" />Listener</span>
-          {validGeometry && <span className="distance">{distance.toFixed(2)} m apart</span>}
-        </div>
-        {validGeometry ? <RoomPlot settings={settings} />
-          : <div className="room-plot placeholder">Enter valid room dimensions and positions to preview the geometry.</div>}
-      </section>
-      <ResponsePanel key={result?.id ?? 'empty'} result={result} stale={stale} />
+      <div className="overview-grid">
+        <section className="panel room-panel">
+          <div className="panel-heading">
+            <h2>Room geometry</h2>
+            <span className="subtle">3D shoebox</span>
+          </div>
+          <div className="room-key"><span><i className="source-dot" />Source</span>
+            <span><i className="listener-dot" />Listener</span>
+            {validGeometry && <span className="distance">{distance.toFixed(2)} m apart</span>}
+          </div>
+          {validGeometry ? <RoomPlot settings={settings} />
+            : <div className="room-plot placeholder">Enter valid room dimensions and positions to preview the geometry.</div>}
+        </section>
+        <ResponsePanel result={result} stale={stale} />
+      </div>
       <Spectrogram result={result} defaults={setup.stft} />
     </div>
   </main>
